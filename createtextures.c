@@ -180,7 +180,7 @@ DGWAL__LoadImage(const char* fileName)
 	if(pixeldata != NULL)
 	{
 		ret.buf.data = pixeldata;
-		ret.buf.len = width*height;
+		ret.buf.len = width*height*4;
 		ret.w = width;
 		ret.h = height;
 		ret.format = 4;
@@ -407,7 +407,7 @@ DGWAL_CreatePalette(const char* path)
 		}
 		
 		DGWAL__NeuQuantInit(sample, 255, &ctx);
-		DGWAL__NeuQuantTrain(img.buf.data, img.buf.len*4, &ctx);
+		DGWAL__NeuQuantTrain(img.buf.data, img.buf.len, &ctx);
 		DGWAL_FreeBuffer(&img.buf);
 	}
 	else // a whole directory
@@ -431,7 +431,7 @@ DGWAL_CreatePalette(const char* path)
 				DGWAL__Image img = DGWAL__LoadImage(fullPath);
 				if(img.buf.data != NULL)
 				{
-					DGWAL__NeuQuantTrain(img.buf.data, img.buf.len*4, &ctx);
+					DGWAL__NeuQuantTrain(img.buf.data, img.buf.len, &ctx);
 					DGWAL_FreeBuffer(&img.buf);
 				}
 			}
