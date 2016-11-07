@@ -821,7 +821,7 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 	if(inFile == NULL || outDir == NULL || palette == NULL )  return false;
 	// TODO: check if POT?
 	
-	inFileFileOnly = strchr(inFile, '/');
+	inFileFileOnly = strrchr(inFile, '/');
 #ifdef _WIN32
 	if(inFileFileOnly == NULL)  inFileFileOnly = strrchr(inFile, '\\');
 #endif
@@ -944,7 +944,68 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 
 int main(int argc, char** argv)
 {
+	const char* inDir;
+	const char* outDir;
+	struct dirent* entry = NULL;
+	DIR* basedir = NULL;
+	DGWAL__stat statBuf;
+	DGWAL_IndexedBitmap palette;
+	int ret = 1;
+	if(argc < 3)
+	{
+		eprintf("Usage: %s <input-dir> <output-dir>\n", argv[0]);
+		return 1;
+	}
 	
-	
-	return 0;
+	inDir = argv[1];
+	outDir = argv[2];
+	statBuf = DGWAL__StatPath(inDir);
+	if(statBuf.type != 0)
+	{
+		eprintf("input-dir '%s' not a directory!\n", inDir);
+		return 1;
+	}
+	statBuf = DGWAL__StatPath(outDir);
+	if(statBuf.type != 0)
+	{
+		eprintf("output-dir '%s' not a directory!\n", outDir);
+		return 1;
+	}
+
+	palette = DGWAL_LoadColormapBMP(outDir);
+	if(palette.paletteSize <= 0)
+	{
+		if(!DGWAL_CreateAndWriteColormap(inDir, outDir)) return 1;
+
+		palette = DGWAL_LoadColormapBMP(outDir);
+		if(palette.paletteSize <= 0)
+		{
+			eprintf("Loading *and* creating colormap.bmp failed - giving up.\n");
+			return 1;
+		}
+	}
+
+
+	basedir = opendir(inDir);
+	if(basedir == NULL)
+	{
+		eprintf("Failed to open directory '%s'!\n", inDir);
+		return ret;
+	}
+
+	for(entry = readdir(basedir); entry != NULL; entry = readdir(basedir))
+	{
+		if(entry->d_type == DT_REG && strcasecmp(entry->d_name, "colormap.bmp") != 0)
+		{
+			char fullPath[PATH_MAX];
+			snprintf(fullPath, PATH_MAX, "%s/%s", inDir, entry->d_name);
+			DGWAL_CreateWalFrom(fullPath, outDir, &palette);
+		}
+	}
+
+	closedir(basedir);
+
+	ret = 0;
+
+	return ret;
 }
