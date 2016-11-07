@@ -433,14 +433,15 @@ DGWAL_CreatePalette(const char* path)
 				DGWAL__Image img = DGWAL__LoadImage(fullPath);
 				if(img.buf.data != NULL)
 				{
+					unsigned char* cur = NULL;
 					DGWAL__NeuQuantInit(sample, 255, &ctx);
 					DGWAL__NeuQuantTrain(img.buf.data, img.buf.len, &ctx);
 					DGWAL__NeuQuantGetMap(&ctx, ret.palette);
 					DGWAL_FreeBuffer(&img.buf);
 
-					unsigned char* cur = concatPalettes+concatPalettesSize;
+					concatPalettes = realloc(concatPalettes, concatPalettesSize+255*4);
+					cur = concatPalettes+concatPalettesSize;
 					concatPalettesSize += 255*4;
-					concatPalettes = realloc(concatPalettes, concatPalettesSize);
 
 					for(int i=0; i<255; ++i)
 					{
@@ -458,6 +459,7 @@ DGWAL_CreatePalette(const char* path)
 		DGWAL__NeuQuantInit(sample, 255, &ctx);
 		DGWAL__NeuQuantTrain(concatPalettes, concatPalettesSize, &ctx);
 		DGWAL__NeuQuantGetMap(&ctx, ret.palette);
+		free(concatPalettes);
 	}
 	
 
