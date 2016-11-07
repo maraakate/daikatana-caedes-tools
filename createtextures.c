@@ -408,6 +408,7 @@ DGWAL_CreatePalette(const char* path)
 		
 		DGWAL__NeuQuantInit(sample, 255, &ctx);
 		DGWAL__NeuQuantTrain(img.buf.data, img.buf.len, &ctx);
+		DGWAL__NeuQuantGetMap(&ctx, ret.palette);
 		DGWAL_FreeBuffer(&img.buf);
 	}
 	else // a whole directory
@@ -420,8 +421,9 @@ DGWAL_CreatePalette(const char* path)
 			return ret;
 		}
 		
-		DGWAL__NeuQuantInit(sample, 255, &ctx);
-		
+		unsigned char* concatPalettes = (unsigned char*)malloc(1100*4); // also RGBA instead RGB
+		size_t concatPalettesSize = 0;
+
 		for(entry = readdir(basedir); entry != NULL; entry = readdir(basedir))
 		{
 			if(entry->d_type == DT_REG && strcasecmp(entry->d_name, "colormap.bmp") != 0)
@@ -431,16 +433,34 @@ DGWAL_CreatePalette(const char* path)
 				DGWAL__Image img = DGWAL__LoadImage(fullPath);
 				if(img.buf.data != NULL)
 				{
+					DGWAL__NeuQuantInit(sample, 255, &ctx);
 					DGWAL__NeuQuantTrain(img.buf.data, img.buf.len, &ctx);
+					DGWAL__NeuQuantGetMap(&ctx, ret.palette);
 					DGWAL_FreeBuffer(&img.buf);
+
+					unsigned char* cur = concatPalettes+concatPalettesSize;
+					concatPalettesSize += 255*4;
+					concatPalettes = realloc(concatPalettes, concatPalettesSize);
+
+					for(int i=0; i<255; ++i)
+					{
+						*cur++ = ret.palette[i].r;
+						*cur++ = ret.palette[i].g;
+						*cur++ = ret.palette[i].b;
+						*cur++ = 255;
+					}
 				}
 			}
 		}
-		
+
 		closedir(basedir);
+
+		DGWAL__NeuQuantInit(sample, 255, &ctx);
+		DGWAL__NeuQuantTrain(concatPalettes, concatPalettesSize, &ctx);
+		DGWAL__NeuQuantGetMap(&ctx, ret.palette);
 	}
 	
-	DGWAL__NeuQuantGetMap(&ctx, ret.palette);
+
 	// the last entry is for transparent pixels
 	ret.palette[255].r = 255;
 	ret.palette[255].g = 0;
