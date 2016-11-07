@@ -729,7 +729,7 @@ unsigned char* DGWAL__ShrinkImage(const unsigned char* rgba, int newW, int newH)
 	return ret;
 }
 
-DGWAL_IndexedBitmap DGWAL_PalettizeImage(const DGWAL_IndexedBitmap* palette, const unsigned char* rgba, int width, int height)
+DGWAL_IndexedBitmap DGWAL_PalettizeImageDithered(const DGWAL_IndexedBitmap* palette, const unsigned char* rgba, int width, int height)
 {
 	DGWAL_IndexedBitmap ret = {0};
 	int size = width*height;
@@ -803,6 +803,53 @@ DGWAL_IndexedBitmap DGWAL_PalettizeImage(const DGWAL_IndexedBitmap* palette, con
 	ret.imgData.len = size;
 	return ret;
 }
+
+DGWAL_IndexedBitmap DGWAL_PalettizeImageUndithered(const DGWAL_IndexedBitmap* palette, const unsigned char* rgba, int width, int height)
+{
+	DGWAL_IndexedBitmap ret = {0};
+	int size = width*height;
+	unsigned char* indexedPixels = (unsigned char *)malloc(size);
+	// TODO: is translucent one always the last one or always 255 (even if palette smaller)?
+	// TODO: are there even palettes with <256 entries?
+	const unsigned char translucentIdx = palette->paletteSize - 1;
+
+	memcpy(ret.palette, palette->palette, sizeof(ret.palette));
+	ret.paletteSize = palette->paletteSize;
+
+	for(int k = 0; k < size*4; k+=4) {
+		int rgb[3] = { rgba[k+0], rgba[k+1], rgba[k+2] };
+		if(rgba[k+3] < 128)
+		{
+			// make this one translucent
+			indexedPixels[k/4] = translucentIdx;
+		}
+		else
+		{
+			int bestd = 0x7FFFFFFF, best = -1;
+			// TODO: exhaustive search. do something better.
+			//       maybe some kind of kd-tree like ginsweater gif.h does?
+			for(int i = 0; i < ret.paletteSize; ++i) {
+				int bb = ret.palette[i].r - rgb[0];
+				int gg = ret.palette[i].g - rgb[1];
+				int rr = ret.palette[i].b - rgb[2];
+				int d = bb*bb + gg*gg + rr*rr;
+				if(d < bestd) {
+					bestd = d;
+					best = i;
+				}
+			}
+			indexedPixels[k/4] = best;
+		}
+	}
+
+	ret.height = height;
+	ret.width = width;
+	ret.imgData.data = indexedPixels;
+	ret.imgData.len = size;
+	return ret;
+}
+
+#define DGWAL_PalettizeImage DGWAL_PalettizeImageUndithered
 
 /* Daikatana .wal header:
 Offset: field
