@@ -388,7 +388,7 @@ static void displayImage(SDL_Surface* surf)
 	SDL_Init(SDL_INIT_VIDEO);
 	
 	SDL_Window* win = SDL_CreateWindow("test SDL_stbimage.h", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-									   640, 480, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+									   1024, 768, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
 	
 	SDL_Surface* winSurf = SDL_GetWindowSurface(win);
 
@@ -396,7 +396,12 @@ static void displayImage(SDL_Surface* surf)
 
 	SDL_FillRect(winSurf, NULL, grey);
 	
-	SDL_BlitSurface(surf, NULL, winSurf, NULL);
+	//SDL_BlitSurface(surf, NULL, winSurf, NULL);
+	SDL_Rect srcRec, dstRec = {0};
+	SDL_GetClipRect(surf, &srcRec);
+	dstRec.w = srcRec.w*2;
+	dstRec.h = srcRec.h*2;
+	SDL_BlitScaled(surf, &srcRec, winSurf, &dstRec);
 	SDL_UpdateWindowSurface(win);
 	
 	while(1)
@@ -418,7 +423,8 @@ static void displayImage(SDL_Surface* surf)
 			}
 		}
 		winSurf = SDL_GetWindowSurface(win);
-		SDL_BlitSurface(surf, NULL, winSurf, NULL);
+		//SDL_BlitSurface(surf, NULL, winSurf, NULL);
+		SDL_BlitScaled(surf, &srcRec, winSurf, &dstRec);
 		SDL_UpdateWindowSurface(win);
 	}
 	
@@ -626,7 +632,7 @@ int main(int argc, char** argv)
 
 	if(bmp.width > 0)
 	{
-		printPalette(&bmp);
+		//printPalette(&bmp);
 		
 		SDL_Surface* surf = bmpToSurf(bmp);
 		if(surf != NULL)
