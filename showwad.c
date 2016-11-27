@@ -383,27 +383,41 @@ static IndexedBitmap parseWal(Buffer wal, int headerOnly)
 	return ret;
 }
 
+const char* filename = NULL;
+
+static void setBGcolor(SDL_Renderer* renderer, RGB color)
+{
+	SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, 255);
+}
+
 static void displayImage(SDL_Surface* surf)
 {
 	SDL_Init(SDL_INIT_VIDEO);
 	
-	SDL_Window* win = SDL_CreateWindow("test SDL_stbimage.h", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+	SDL_Window* win = SDL_CreateWindow(filename, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
 									   1024, 768, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
-	
-	SDL_Surface* winSurf = SDL_GetWindowSurface(win);
 
-	Uint32 grey = SDL_MapRGB(winSurf->format, 127, 127, 127);
+	SDL_Renderer* renderer = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 
-	SDL_FillRect(winSurf, NULL, grey);
+	RGB bgColors[3] = { {255, 255, 255}, {127, 127, 127}, {0, 0, 0} };
+	const int numBGcolors = 3;
+	int curBGcolorIdx = 0;
+
+	setBGcolor(renderer, bgColors[curBGcolorIdx]);
+
+	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1"); // bilinear filtering
+	SDL_Texture* tex = SDL_CreateTextureFromSurface(renderer, surf);
 	
-	//SDL_BlitSurface(surf, NULL, winSurf, NULL);
 	SDL_Rect srcRec, dstRec = {0};
 	SDL_GetClipRect(surf, &srcRec);
-	dstRec.w = srcRec.w*2;
-	dstRec.h = srcRec.h*2;
-	SDL_BlitScaled(surf, &srcRec, winSurf, &dstRec);
-	SDL_UpdateWindowSurface(win);
-	
+	dstRec.x = dstRec.y = 64;
+	dstRec.w = srcRec.w;
+	dstRec.h = srcRec.h;
+	float sizeFactor = 1.0f;
+
+	SDL_RenderClear(renderer);
+	SDL_RenderCopy(renderer, tex, NULL, &dstRec);
+	SDL_RenderPresent(renderer);
 	while(1)
 	{
 		SDL_Delay(200);
@@ -417,18 +431,48 @@ static void displayImage(SDL_Surface* surf)
 				
 				case SDL_KEYDOWN:
 					if(ev.key.keysym.sym == SDLK_q) goto end;
+					else if(ev.key.keysym.sym == SDLK_b)
+					{
+						curBGcolorIdx = (curBGcolorIdx+1) % numBGcolors;
+						setBGcolor(renderer, bgColors[curBGcolorIdx]);
+					}
+					else if(ev.key.keysym.sym == SDLK_PLUS)
+					{
+						if(sizeFactor >= 1.0f) sizeFactor += 0.5f;
+						else if(sizeFactor >= 0.4f) sizeFactor = 1.0f;
+						else sizeFactor *= 2.0f;
+					}
+					else if(ev.key.keysym.sym == SDLK_MINUS)
+					{
+						if(sizeFactor <= 1.1f)
+						{
+							if(sizeFactor >= 0.9) sizeFactor = 0.5f;
+							else sizeFactor *= 0.5f;
+						}
+						else sizeFactor -= 0.5f;
+					}
+					if(ev.key.keysym.sym == SDLK_PLUS || ev.key.keysym.sym == SDLK_MINUS)
+					{
+						dstRec.w = srcRec.w*sizeFactor + 0.01f;
+						dstRec.h = srcRec.h*sizeFactor + 0.01f;
+						char title[2048];
+						if(sizeFactor >= 0.999f)  snprintf(title, sizeof(title), "%s - (x %.1f)", filename, sizeFactor);
+						else  snprintf(title, sizeof(title), "%s - (x 1/%.0f)", filename, 1.0f/sizeFactor);
+						SDL_SetWindowTitle(win, title);
+					}
 					break;
 				default:
 					break;
 			}
 		}
-		winSurf = SDL_GetWindowSurface(win);
-		//SDL_BlitSurface(surf, NULL, winSurf, NULL);
-		SDL_BlitScaled(surf, &srcRec, winSurf, &dstRec);
-		SDL_UpdateWindowSurface(win);
+		SDL_RenderClear(renderer);
+		SDL_RenderCopy(renderer, tex, NULL, &dstRec);
+		SDL_RenderPresent(renderer);
 	}
 	
 end:
+	SDL_DestroyTexture(tex);
+	SDL_DestroyRenderer(renderer);
 	SDL_DestroyWindow(win);
 	SDL_Quit();
 }
@@ -441,37 +485,48 @@ static SDL_Surface* bmpToSurf(const IndexedBitmap bmp)
 	// a void* for the data, but it's really treated as endian-specific Uint32*
 	// and there isn't even an SDL_PIXELFORMAT_* for 32bit byte-wise RGBA
 #if SDL_BYTEORDER == SDL_BIG_ENDIAN
-	rmask = 0x00ff0000;
-	gmask = 0x0000ff00;
-	bmask = 0x000000ff;
-	amask = 0;
+	rmask = 0xff000000;
+	gmask = 0x00ff0000;
+	bmask = 0x0000ff00;
+	amask = 0x000000ff;
 #else // little endian, like x86
 	rmask = 0x000000ff;
 	gmask = 0x0000ff00;
 	bmask = 0x00ff0000;
-	amask = 0;
+	amask = 0xff000000;
 #endif
 
-	surf = SDL_CreateRGBSurface(0, bmp.width, bmp.height, 24, rmask, gmask, bmask, amask);
+	surf = SDL_CreateRGBSurface(0, bmp.width, bmp.height, 32, rmask, gmask, bmask, amask);
 	if(surf == NULL)
 	{
 		eprintf("Error: Failed to create SDL_Surface: %s\n", SDL_GetError());
 		return NULL;
 	}
 	int numPixels = bmp.imgData.len;
-	unsigned char* px = malloc(numPixels*3);
+	unsigned char* px = malloc(numPixels*4);
 	surf->pixels = px;
 	for(int i=0; i<numPixels; ++i)
 	{
-		RGB p = bmp.palette[bmp.imgData.data[i]];
-		px[0] = p.r;
-		px[1] = p.g;
-		px[2] = p.b;
-		px += 3;
+		int colorIdx = bmp.imgData.data[i];
+		if(colorIdx == bmp.paletteSize-1)
+		{
+			// transparent pixel
+			for(int j=0; j<4; ++j)  px[j] = 0;
+		}
+		else
+		{
+			RGB p = bmp.palette[colorIdx];
+			px[0] = p.r;
+			px[1] = p.g;
+			px[2] = p.b;
+			px[3] = 255;
+		}
+		px += 4;
 	}
 	return surf;
 }
 
+#if 0
 static int endsWithCaseless(const char* str, const char* end)
 {
 	int strLen = strlen(str);
@@ -488,7 +543,7 @@ static void printPalette(IndexedBitmap* bmp)
 	}
 	printf("\n");
 }
-#if 0
+
 int main(int argc, char** argv)
 {
 	const char* path = NULL;
@@ -601,7 +656,7 @@ int main(int argc, char** argv)
 #else
 int main(int argc, char** argv)
 {
-	const char* filename = NULL;
+	//const char* filename = NULL;
 	if(argc > 1) filename = argv[1];
 	else
 	{
