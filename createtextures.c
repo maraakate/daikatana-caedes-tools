@@ -36,41 +36,41 @@ typedef struct
 {
 	unsigned char* data;
 	int32_t len; // length in bytes
-} DGWAL_Buffer;
+} DKWAL_Buffer;
 
 typedef struct
 {
 	unsigned char r;
 	unsigned char g;
 	unsigned char b;
-} DGWAL_RGB;
+} DKWAL_RGB;
 
 typedef struct
 {
 	int32_t width;
 	int32_t height;
 	int32_t paletteSize;
-	DGWAL_RGB palette[256];
-	DGWAL_Buffer imgData;
-} DGWAL_IndexedBitmap;
+	DKWAL_RGB palette[256];
+	DKWAL_Buffer imgData;
+} DKWAL_IndexedBitmap;
 
 typedef struct {
-	DGWAL_Buffer buf;
+	DKWAL_Buffer buf;
 	int w;
 	int h;
 	int format; // 3: RGB, 4: RGBA
-} DGWAL__Image;
+} DKWAL__Image;
 
 typedef struct {
 	size_t len;
 	int type; // -1: not found/error; 0: dir; 1: file
-} DGWAL__stat;
+} DKWAL__stat;
 
 // crossplatform-stat() abstraction
-static DGWAL__stat
-DGWAL__StatPath(const char* path)
+static DKWAL__stat
+DKWAL__StatPath(const char* path)
 {
-	DGWAL__stat ret = {0, -1};
+	DKWAL__stat ret = {0, -1};
 	
 #ifdef _WIN32
 
@@ -116,18 +116,18 @@ DGWAL__StatPath(const char* path)
 
 // returns -1 on error
 static int
-DGWAL__GetFileLength(const char* path)
+DKWAL__GetFileLength(const char* path)
 {
-	DGWAL__stat stat = DGWAL__StatPath(path);
+	DKWAL__stat stat = DKWAL__StatPath(path);
 
 	return (stat.type == 1) ? (int)stat.len : -1;
 }
 
 // Buffer.len is < 0 on error
-static DGWAL_Buffer
-DGWAL_LoadFile(const char* path)
+static DKWAL_Buffer
+DKWAL_LoadFile(const char* path)
 {
-	DGWAL_Buffer ret = {NULL, -1};
+	DKWAL_Buffer ret = {NULL, -1};
 	FILE* f = fopen(path, "rb");
 	if(f == NULL)
 	{
@@ -135,7 +135,7 @@ DGWAL_LoadFile(const char* path)
 		return ret;
 	}
 
-	int size = DGWAL__GetFileLength(path);
+	int size = DKWAL__GetFileLength(path);
 	if(size == -1)
 	{
 		eprintf("Couldn't get filesize of '%s', does it exist, is it a file?\n", path);
@@ -163,17 +163,17 @@ DGWAL_LoadFile(const char* path)
 	return ret;
 }
 
-void DGWAL_FreeBuffer(DGWAL_Buffer* b)
+void DKWAL_FreeBuffer(DKWAL_Buffer* b)
 {
 	free(b->data);
 	b->data = NULL;
 	b->len = 0;
 }
 
-static DGWAL__Image
-DGWAL__LoadImage(const char* fileName)
+static DKWAL__Image
+DKWAL__LoadImage(const char* fileName)
 {
-	DGWAL__Image ret = {0};
+	DKWAL__Image ret = {0};
 	int width, height, bytesPerPixel;
 	unsigned char* pixeldata = stbi_load(fileName, &width, &height, &bytesPerPixel, 4);
 	
@@ -194,7 +194,7 @@ DGWAL__LoadImage(const char* fileName)
 // which uses/is based on the NeuQuant algorithm
 // http://www.jonolick.com/home/gif-writer (jo_gif_quantize())
 
-static void DGWAL__NeuQuant(unsigned char* rgba, int rgbaSize, int sample, int numColors, unsigned char* paletteRGBA)
+static void DKWAL__NeuQuant(unsigned char* rgba, int rgbaSize, int sample, int numColors, unsigned char* paletteRGBA)
 {
 	// defs for freq and bias
 	const int intbiasshift = 16; /* bias for fractions */
@@ -347,15 +347,15 @@ static void DGWAL__NeuQuant(unsigned char* rgba, int rgbaSize, int sample, int n
 
 // create a color palette optimized for the file(s) at path
 // path can be a single image file or a directory containing image files.
-DGWAL_IndexedBitmap
-DGWAL_CreatePalette(const char* path)
+DKWAL_IndexedBitmap
+DKWAL_CreatePalette(const char* path)
 {
-	DGWAL_IndexedBitmap ret = {0};
+	DKWAL_IndexedBitmap ret = {0};
 	const int sample = 4; // TODO: what's a good value? make it configurable?
 	
 	unsigned char paletteRGBA[256*4] = {0};
 
-	DGWAL__stat pathStat = DGWAL__StatPath(path);
+	DKWAL__stat pathStat = DKWAL__StatPath(path);
 	if(pathStat.type == -1)
 	{
 		eprintf("Couldn't find path '%s'\n", path);
@@ -365,15 +365,15 @@ DGWAL_CreatePalette(const char* path)
 	if(pathStat.type == 1)
 	{
 		// just one file
-		DGWAL__Image img = DGWAL__LoadImage(path);
+		DKWAL__Image img = DKWAL__LoadImage(path);
 		if(img.buf.data == NULL)
 		{
 			eprintf("Failed to load '%s' as image!\n", path);
 			return ret;
 		}
 		
-		DGWAL__NeuQuant(img.buf.data, img.buf.len, sample, 255, paletteRGBA);
-		DGWAL_FreeBuffer(&img.buf);
+		DKWAL__NeuQuant(img.buf.data, img.buf.len, sample, 255, paletteRGBA);
+		DKWAL_FreeBuffer(&img.buf);
 	}
 	else // a whole directory
 	{
@@ -396,12 +396,12 @@ DGWAL_CreatePalette(const char* path)
 			{
 				char fullPath[PATH_MAX];
 				snprintf(fullPath, PATH_MAX, "%s/%s", path, entry->d_name);
-				DGWAL__Image img = DGWAL__LoadImage(fullPath);
+				DKWAL__Image img = DKWAL__LoadImage(fullPath);
 				if(img.buf.data != NULL)
 				{
 					unsigned char* cur = NULL;
-					DGWAL__NeuQuant(img.buf.data, img.buf.len, sample, 255, paletteRGBA);
-					DGWAL_FreeBuffer(&img.buf);
+					DKWAL__NeuQuant(img.buf.data, img.buf.len, sample, 255, paletteRGBA);
+					DKWAL_FreeBuffer(&img.buf);
 
 					concatPalettes = realloc(concatPalettes, concatPalettesSize+255*4);
 					cur = concatPalettes+concatPalettesSize;
@@ -414,7 +414,7 @@ DGWAL_CreatePalette(const char* path)
 
 		closedir(basedir);
 
-		DGWAL__NeuQuant(concatPalettes, concatPalettesSize, sample, 255, paletteRGBA);
+		DKWAL__NeuQuant(concatPalettes, concatPalettesSize, sample, 255, paletteRGBA);
 
 		free(concatPalettes);
 	}
@@ -441,7 +441,7 @@ DGWAL_CreatePalette(const char* path)
 
 // write a 16bit int to file in little endian order
 // (as needed by .bmp and .wal)
-static void DGWAL__WriteInt16LE(FILE* f, uint16_t v)
+static void DKWAL__WriteInt16LE(FILE* f, uint16_t v)
 {
 	unsigned char buf[2] = { v & 255, (v >> 8) & 255 };
 	fwrite(buf, 2, 1, f);
@@ -449,7 +449,7 @@ static void DGWAL__WriteInt16LE(FILE* f, uint16_t v)
 
 // write a 32bit int to file in little endian order
 // (as needed by .bmp and .wal)
-static void DGWAL__WriteInt32LE(FILE* f, uint32_t v)
+static void DKWAL__WriteInt32LE(FILE* f, uint32_t v)
 {
 	unsigned char buf[4] = {
 		        v & 255,
@@ -460,21 +460,21 @@ static void DGWAL__WriteInt32LE(FILE* f, uint32_t v)
 	fwrite(buf, 4, 1, f);
 }
 
-static int DGWAL__GetInt16LE(const unsigned char* data)
+static int DKWAL__GetInt16LE(const unsigned char* data)
 {
 	return data[0] + ((int)data[1] << 8);
 }
 
-static int32_t DGWAL__GetInt32LE(const unsigned char* data)
+static int32_t DKWAL__GetInt32LE(const unsigned char* data)
 {
-	uint32_t x = DGWAL__GetInt16LE(data);
-	uint32_t y = DGWAL__GetInt16LE(data+2);
+	uint32_t x = DKWAL__GetInt16LE(data);
+	uint32_t y = DKWAL__GetInt16LE(data+2);
 	return x | (y << 16);
 }
 
 // writes an 8bit colormapped BMP v3 containing the given palette
 // and one row of pixels (each color once)
-bool DGWAL_WriteColormapBMP(const DGWAL_IndexedBitmap* palette, const char* path)
+bool DKWAL_WriteColormapBMP(const DKWAL_IndexedBitmap* palette, const char* path)
 {
 	size_t pathLen = strlen(path);
 	FILE* f = NULL;
@@ -506,28 +506,28 @@ bool DGWAL_WriteColormapBMP(const DGWAL_IndexedBitmap* palette, const char* path
 	
 	fwrite("BM", 2, 1, f); // new offset: 2
 	
-	DGWAL__WriteInt32LE(f, fileSize);
+	DKWAL__WriteInt32LE(f, fileSize);
 	
 	fwrite("\0\0\0\0", 4, 1, f); // 4 bytes of reserved/app specific garbage
 	
-	DGWAL__WriteInt32LE(f, dataOffset); // offset of pixeldata in the file
+	DKWAL__WriteInt32LE(f, dataOffset); // offset of pixeldata in the file
 	
 	// offset in file is now 14
 	
 	// **** Now write the Bitmap Info Header (DIB) ****
 	// (BITMAPINFOHEADER v3 as found in Win NT and 3.1.x and later; size 40bytes)
 	
-	DGWAL__WriteInt32LE(f, 40); // size of this header; offset is now 18
-	DGWAL__WriteInt32LE(f, paletteSize); // width in pixels;
-	DGWAL__WriteInt32LE(f, 1); // height in pixels;
-	DGWAL__WriteInt16LE(f, 1); // number of color planes
-	DGWAL__WriteInt16LE(f, 8); // bits per pixel
-	DGWAL__WriteInt32LE(f, 0); // compression method (none); offset is now 34
-	DGWAL__WriteInt32LE(f, pixelSize); // size of raw bitmap data in bytes
-	DGWAL__WriteInt32LE(f, 1000); // horizontal resolution (pixel/meter)
-	DGWAL__WriteInt32LE(f, 1000); // vertical resolution (pixel/meter)
-	DGWAL__WriteInt32LE(f, paletteSize); // number of colors in palette
-	DGWAL__WriteInt32LE(f, 0); // number of important colors (0 means: all are)
+	DKWAL__WriteInt32LE(f, 40); // size of this header; offset is now 18
+	DKWAL__WriteInt32LE(f, paletteSize); // width in pixels;
+	DKWAL__WriteInt32LE(f, 1); // height in pixels;
+	DKWAL__WriteInt16LE(f, 1); // number of color planes
+	DKWAL__WriteInt16LE(f, 8); // bits per pixel
+	DKWAL__WriteInt32LE(f, 0); // compression method (none); offset is now 34
+	DKWAL__WriteInt32LE(f, pixelSize); // size of raw bitmap data in bytes
+	DKWAL__WriteInt32LE(f, 1000); // horizontal resolution (pixel/meter)
+	DKWAL__WriteInt32LE(f, 1000); // vertical resolution (pixel/meter)
+	DKWAL__WriteInt32LE(f, paletteSize); // number of colors in palette
+	DKWAL__WriteInt32LE(f, 0); // number of important colors (0 means: all are)
 	
 	// offset is now 54
 	
@@ -536,7 +536,7 @@ bool DGWAL_WriteColormapBMP(const DGWAL_IndexedBitmap* palette, const char* path
 	for(int i=0; i<paletteSize; ++i)
 	{
 		// 4 bytes per entry: B, G, R, dummy
-		DGWAL_RGB rgb = palette->palette[i];
+		DKWAL_RGB rgb = palette->palette[i];
 		unsigned char entry[4] = { rgb.b, rgb.g, rgb.r, 0 };
 		fwrite(entry, 4, 1, f);
 
@@ -555,12 +555,12 @@ bool DGWAL_WriteColormapBMP(const DGWAL_IndexedBitmap* palette, const char* path
 
 // read the palette from colormap.bmp at given path.
 // does not read the image data itself.
-DGWAL_IndexedBitmap
-DGWAL_LoadColormapBMP(const char* path)
+DKWAL_IndexedBitmap
+DKWAL_LoadColormapBMP(const char* path)
 {
-	DGWAL_IndexedBitmap ret = {0};
-	DGWAL__stat pathStat = DGWAL__StatPath(path);
-	DGWAL_Buffer bmp;
+	DKWAL_IndexedBitmap ret = {0};
+	DKWAL__stat pathStat = DKWAL__StatPath(path);
+	DKWAL_Buffer bmp;
 	char fullPath[PATH_MAX];
 	if(pathStat.type == -1)
 	{
@@ -573,7 +573,7 @@ DGWAL_LoadColormapBMP(const char* path)
 		path = fullPath;
 	}
 	
-	bmp = DGWAL_LoadFile(path);
+	bmp = DKWAL_LoadFile(path);
 	
 	if(bmp.len < 0)  return ret; // file not found/can't open
 	
@@ -590,7 +590,7 @@ DGWAL_LoadColormapBMP(const char* path)
 			eprintf("invalid BMP file!\n");
 			goto end;
 		}
-		int bmpInfoHdrSize = DGWAL__GetInt32LE(d+14);
+		int bmpInfoHdrSize = DKWAL__GetInt32LE(d+14);
 
 		// there are several bmp versions with different header sizes, but all with
 		// size>40 should be compatible for our purposes
@@ -601,14 +601,14 @@ DGWAL_LoadColormapBMP(const char* path)
 			goto end;
 		}
 
-		int compression = DGWAL__GetInt32LE(d+30);
-		if(DGWAL__GetInt16LE(d+28) != 8 // bpp must be 8 (indexed with 8bit indices)
+		int compression = DKWAL__GetInt32LE(d+30);
+		if(DKWAL__GetInt16LE(d+28) != 8 // bpp must be 8 (indexed with 8bit indices)
 		   || (compression != 0 && compression != 1)) // must be uncompressed or 8bit RLE compressed
 		{
 			eprintf("Invalid Bitmap - Only uncompressed, paletted (indexed) 8bit BMPs are supported!\n");
 			goto end;
 		}
-		ret.paletteSize = DGWAL__GetInt32LE(d+46);
+		ret.paletteSize = DKWAL__GetInt32LE(d+46);
 		if(ret.paletteSize == 0) ret.paletteSize = 256;
 
 		if(bmp.len < 54+ret.paletteSize*4)
@@ -621,7 +621,7 @@ DGWAL_LoadColormapBMP(const char* path)
 		const unsigned char* paletteCur = d+14+bmpInfoHdrSize;
 		for(int i=0; i<ret.paletteSize; ++i)
 		{
-			DGWAL_RGB rgb;
+			DKWAL_RGB rgb;
 			rgb.r = paletteCur[2];
 			rgb.g = paletteCur[1];
 			rgb.b = paletteCur[0];
@@ -632,20 +632,20 @@ DGWAL_LoadColormapBMP(const char* path)
 		// zero out unused palette entries (if any)
 		for(int i=ret.paletteSize; i<256; ++i)
 		{
-			DGWAL_RGB z = {0,0,0};
+			DKWAL_RGB z = {0,0,0};
 			ret.palette[i] = z;
 		}
 	}
 	
 end:
-	DGWAL_FreeBuffer(&bmp);
+	DKWAL_FreeBuffer(&bmp);
 	return ret;
 }
 
 
-bool DGWAL_CreateAndWriteColormap(const char* inputPath, const char* outputDir)
+bool DKWAL_CreateAndWriteColormap(const char* inputPath, const char* outputDir)
 {
-	DGWAL_IndexedBitmap pal = DGWAL_CreatePalette(inputPath);
+	DKWAL_IndexedBitmap pal = DKWAL_CreatePalette(inputPath);
 	if(pal.paletteSize <= 0)
 	{
 		return false;
@@ -654,15 +654,15 @@ bool DGWAL_CreateAndWriteColormap(const char* inputPath, const char* outputDir)
 	char outPath[PATH_MAX];
 	snprintf(outPath, PATH_MAX, "%s/colormap.bmp", outputDir);
 	
-	return DGWAL_WriteColormapBMP(&pal, outPath);
+	return DKWAL_WriteColormapBMP(&pal, outPath);
 }
 
-static int DGWAL__ClampInt(int val, int min, int max)
+static int DKWAL__ClampInt(int val, int min, int max)
 {
 	return val < min ? min : val > max ? max : val;
 }
 
-unsigned char* DGWAL__ShrinkImage(const unsigned char* rgba, int newW, int newH)
+unsigned char* DKWAL__ShrinkImage(const unsigned char* rgba, int newW, int newH)
 {
 	unsigned char* ret = (unsigned char*)malloc(newW*newH*4);
 	unsigned char* cur = ret;
@@ -688,7 +688,7 @@ unsigned char* DGWAL__ShrinkImage(const unsigned char* rgba, int newW, int newH)
 			{
 				// the sum of channel i values of the 4 pixels
 				int sum = rgbas[0][i] + rgbas[1][i] + rgbas[2][i] + rgbas[3][i];
-				*cur = DGWAL__ClampInt(sum/4, 0, 255);
+				*cur = DKWAL__ClampInt(sum/4, 0, 255);
 				++cur;
 			}
 		}
@@ -696,9 +696,9 @@ unsigned char* DGWAL__ShrinkImage(const unsigned char* rgba, int newW, int newH)
 	return ret;
 }
 
-DGWAL_IndexedBitmap DGWAL_PalettizeImageDithered(const DGWAL_IndexedBitmap* palette, const unsigned char* rgba, int width, int height)
+DKWAL_IndexedBitmap DKWAL_PalettizeImageDithered(const DKWAL_IndexedBitmap* palette, const unsigned char* rgba, int width, int height)
 {
-	DGWAL_IndexedBitmap ret = {0};
+	DKWAL_IndexedBitmap ret = {0};
 	int size = width*height;
 	unsigned char* indexedPixels = (unsigned char *)malloc(size);
 	// TODO: is translucent one always the last one or always 255 (even if palette smaller)?
@@ -748,15 +748,15 @@ DGWAL_IndexedBitmap DGWAL_PalettizeImageDithered(const DGWAL_IndexedBitmap* pale
 				// Floyd-Steinberg Error Diffusion
 				// TODO: Use something better -- http://caca.zoy.org/study/part3.html
 				if(k+4 < size*4) {
-					ditheredPixels[k+4+0] = (unsigned char)DGWAL__ClampInt(ditheredPixels[k+4+0]+(diff[0]*7/16), 0, 255);
-					ditheredPixels[k+4+1] = (unsigned char)DGWAL__ClampInt(ditheredPixels[k+4+1]+(diff[1]*7/16), 0, 255);
-					ditheredPixels[k+4+2] = (unsigned char)DGWAL__ClampInt(ditheredPixels[k+4+2]+(diff[2]*7/16), 0, 255);
+					ditheredPixels[k+4+0] = (unsigned char)DKWAL__ClampInt(ditheredPixels[k+4+0]+(diff[0]*7/16), 0, 255);
+					ditheredPixels[k+4+1] = (unsigned char)DKWAL__ClampInt(ditheredPixels[k+4+1]+(diff[1]*7/16), 0, 255);
+					ditheredPixels[k+4+2] = (unsigned char)DKWAL__ClampInt(ditheredPixels[k+4+2]+(diff[2]*7/16), 0, 255);
 				}
 				if(k+width*4+4 < size*4) {
 					for(int i = 0; i < 3; ++i) {
-						ditheredPixels[k-4+width*4+i] = (unsigned char)DGWAL__ClampInt(ditheredPixels[k-4+width*4+i]+(diff[i]*3/16), 0, 255);
-						ditheredPixels[k+width*4+i] = (unsigned char)DGWAL__ClampInt(ditheredPixels[k+width*4+i]+(diff[i]*5/16), 0, 255);
-						ditheredPixels[k+width*4+4+i] = (unsigned char)DGWAL__ClampInt(ditheredPixels[k+width*4+4+i]+(diff[i]*1/16), 0, 255);
+						ditheredPixels[k-4+width*4+i] = (unsigned char)DKWAL__ClampInt(ditheredPixels[k-4+width*4+i]+(diff[i]*3/16), 0, 255);
+						ditheredPixels[k+width*4+i] = (unsigned char)DKWAL__ClampInt(ditheredPixels[k+width*4+i]+(diff[i]*5/16), 0, 255);
+						ditheredPixels[k+width*4+4+i] = (unsigned char)DKWAL__ClampInt(ditheredPixels[k+width*4+4+i]+(diff[i]*1/16), 0, 255);
 					}
 				}
 			}
@@ -771,9 +771,9 @@ DGWAL_IndexedBitmap DGWAL_PalettizeImageDithered(const DGWAL_IndexedBitmap* pale
 	return ret;
 }
 
-DGWAL_IndexedBitmap DGWAL_PalettizeImageUndithered(const DGWAL_IndexedBitmap* palette, const unsigned char* rgba, int width, int height)
+DKWAL_IndexedBitmap DKWAL_PalettizeImageUndithered(const DKWAL_IndexedBitmap* palette, const unsigned char* rgba, int width, int height)
 {
-	DGWAL_IndexedBitmap ret = {0};
+	DKWAL_IndexedBitmap ret = {0};
 	int size = width*height;
 	unsigned char* indexedPixels = (unsigned char *)malloc(size);
 	// TODO: is translucent one always the last one or always 255 (even if palette smaller)?
@@ -816,7 +816,7 @@ DGWAL_IndexedBitmap DGWAL_PalettizeImageUndithered(const DGWAL_IndexedBitmap* pa
 	return ret;
 }
 
-#define DGWAL_PalettizeImage DGWAL_PalettizeImageUndithered
+#define DKWAL_PalettizeImage DKWAL_PalettizeImageUndithered
 
 /* Daikatana .wal header:
 Offset: field
@@ -832,7 +832,7 @@ Offset: field
 888:	int value;
 => size 892
 */
-bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_IndexedBitmap* palette)
+bool DKWAL_CreateWalFrom(const char* inFile, const char* outDir, const DKWAL_IndexedBitmap* palette)
 {
 	// TODO: a way to specify flags, contents, value, animname
 	char animname[32] = {0};
@@ -840,7 +840,7 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 	int flags = 0;
 	int value = 0;
 	
-	DGWAL__Image img = {0};
+	DKWAL__Image img = {0};
 	int curW = 0, curH = 0;
 	FILE* f = NULL;
 	char fileName[32] = {0};
@@ -848,9 +848,9 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 	const char* inFileFileOnly = NULL;
 	const char* inFileExtPoint = NULL;
 
-	DGWAL_Buffer mipMaps[9] = {{0}};
+	DKWAL_Buffer mipMaps[9] = {{0}};
 	int numMipMaps = 0; // including the orig size
-	DGWAL_IndexedBitmap palImg;
+	DKWAL_IndexedBitmap palImg;
 
 	if(inFile == NULL || outDir == NULL || palette == NULL )  return false;
 	// TODO: check if POT?
@@ -868,7 +868,7 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 	{
 		if(strlen(inFileFileOnly) > 31)
 		{
-			eprintf("DGWAL_CreateWalFrom(): filename '%s' is too long - must be <32chars without extension!\n", inFileFileOnly);
+			eprintf("DKWAL_CreateWalFrom(): filename '%s' is too long - must be <32chars without extension!\n", inFileFileOnly);
 			return false;
 		}
 		strcpy(fileName, inFileFileOnly);
@@ -878,7 +878,7 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 		int fileNameLenNoExt = inFileExtPoint-inFileFileOnly;
 		if(fileNameLenNoExt > 31)
 		{
-			eprintf("DGWAL_CreateWalFrom(): filename '%s' is too long - must be <32chars without extension!\n", inFileFileOnly);
+			eprintf("DKWAL_CreateWalFrom(): filename '%s' is too long - must be <32chars without extension!\n", inFileFileOnly);
 			return false;
 		}
 		memcpy(fileName, inFileFileOnly, fileNameLenNoExt);
@@ -886,7 +886,7 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 	}
 	snprintf(outFileName, sizeof(outFileName), "%s/%s.wal", outDir, fileName);
 
-	img = DGWAL__LoadImage(inFile);
+	img = DKWAL__LoadImage(inFile);
 
 	if(img.w <= 0 || img.h <= 0 || img.format != 4)
 	{
@@ -901,11 +901,11 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 	if(f == NULL)
 	{
 		eprintf("Unable to create '%s' for writing!\n", outFileName);
-		DGWAL_FreeBuffer(&img.buf);
+		DKWAL_FreeBuffer(&img.buf);
 		return false;
 	}
 
-	palImg = DGWAL_PalettizeImage(palette, img.buf.data, curW, curH);
+	palImg = DKWAL_PalettizeImage(palette, img.buf.data, curW, curH);
 	mipMaps[0] = palImg.imgData;
 	++numMipMaps;
 	
@@ -918,9 +918,9 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 		int newW = curW/2, newH = curH/2;
 		if(newW == 0 || newH == 0)  break;
 		
-		unsigned char* resizedData = DGWAL__ShrinkImage(curPixels, newW, newH);
+		unsigned char* resizedData = DKWAL__ShrinkImage(curPixels, newW, newH);
 		
-		palImg = DGWAL_PalettizeImage(palette, resizedData, newW, newH);
+		palImg = DKWAL_PalettizeImage(palette, resizedData, newW, newH);
 		mipMaps[i] = palImg.imgData;
 		
 		free(oldPixels);
@@ -941,11 +941,11 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 		int mmOffset = 892; // first one starts directly after header
 		fwrite(version, 4, 1, f);
 		fwrite(fileName, 32, 1, f);
-		DGWAL__WriteInt32LE(f, img.w);
-		DGWAL__WriteInt32LE(f, img.h);
+		DKWAL__WriteInt32LE(f, img.w);
+		DKWAL__WriteInt32LE(f, img.h);
 		for(int i=0; i<9; ++i)
 		{
-			DGWAL__WriteInt32LE(f, mmOffset);
+			DKWAL__WriteInt32LE(f, mmOffset);
 			// will use offset of last real mipmap for mipmaps that don't exist
 			// because their width/height would be < 1
 			if(i<numMipMaps-1)
@@ -954,12 +954,12 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 			}
 		}
 		fwrite(animname, 32, 1, f);
-		DGWAL__WriteInt32LE(f, flags);
-		DGWAL__WriteInt32LE(f, contents);
+		DKWAL__WriteInt32LE(f, flags);
+		DKWAL__WriteInt32LE(f, contents);
 
 		fwrite(palette->palette, 3*256, 1, f);
 
-		DGWAL__WriteInt32LE(f, value);
+		DKWAL__WriteInt32LE(f, value);
 	}
 	
 	// write the wal mipmaps
@@ -968,7 +968,7 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 	{
 		fwrite(mipMaps[i].data, mipMaps[i].len, 1, f);
 
-		DGWAL_FreeBuffer(&mipMaps[i]);
+		DKWAL_FreeBuffer(&mipMaps[i]);
 	}
 	
 	fclose(f);
@@ -982,8 +982,8 @@ int main(int argc, char** argv)
 	const char* outDir;
 	struct dirent* entry = NULL;
 	DIR* basedir = NULL;
-	DGWAL__stat statBuf;
-	DGWAL_IndexedBitmap palette;
+	DKWAL__stat statBuf;
+	DKWAL_IndexedBitmap palette;
 	int ret = 1;
 	if(argc < 3)
 	{
@@ -993,25 +993,25 @@ int main(int argc, char** argv)
 	
 	inDir = argv[1];
 	outDir = argv[2];
-	statBuf = DGWAL__StatPath(inDir);
+	statBuf = DKWAL__StatPath(inDir);
 	if(statBuf.type != 0)
 	{
 		eprintf("input-dir '%s' not a directory!\n", inDir);
 		return 1;
 	}
-	statBuf = DGWAL__StatPath(outDir);
+	statBuf = DKWAL__StatPath(outDir);
 	if(statBuf.type != 0)
 	{
 		eprintf("output-dir '%s' not a directory!\n", outDir);
 		return 1;
 	}
 
-	palette = DGWAL_LoadColormapBMP(outDir);
+	palette = DKWAL_LoadColormapBMP(outDir);
 	if(palette.paletteSize <= 0)
 	{
-		if(!DGWAL_CreateAndWriteColormap(inDir, outDir)) return 1;
+		if(!DKWAL_CreateAndWriteColormap(inDir, outDir)) return 1;
 
-		palette = DGWAL_LoadColormapBMP(outDir);
+		palette = DKWAL_LoadColormapBMP(outDir);
 		if(palette.paletteSize <= 0)
 		{
 			eprintf("Loading *and* creating colormap.bmp failed - giving up.\n");
@@ -1032,7 +1032,7 @@ int main(int argc, char** argv)
 		{
 			char fullPath[PATH_MAX];
 			snprintf(fullPath, PATH_MAX, "%s/%s", inDir, entry->d_name);
-			DGWAL_CreateWalFrom(fullPath, outDir, &palette);
+			DKWAL_CreateWalFrom(fullPath, outDir, &palette);
 		}
 	}
 
