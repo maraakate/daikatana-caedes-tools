@@ -120,7 +120,7 @@ DGWAL__GetFileLength(const char* path)
 {
 	DGWAL__stat stat = DGWAL__StatPath(path);
 
-	return (stat.type == 1) ? stat.len : -1;
+	return (stat.type == 1) ? (int)stat.len : -1;
 }
 
 // Buffer.len is < 0 on error
@@ -193,38 +193,8 @@ DGWAL__LoadImage(const char* fileName)
 // generating a palette, based on Jon Olick's public domain jo_gif.cpp
 // which uses/is based on the NeuQuant algorithm
 // http://www.jonolick.com/home/gif-writer (jo_gif_quantize())
-// enhanced (split into several functions) to train it with multiple images
 
-typedef struct {
-	int network[256][3];
-	int bias[256];
-	int freq[256];
-	int numColors;
-	int origSample;
-} DGWAL__NeuQuantCtx;
-
-// I think numColors must be <= 256
-static void DGWAL__NeuQuantInit(int sample, int numColors, DGWAL__NeuQuantCtx* ctx)
-{
-	// defs for freq and bias
-	const int intbiasshift = 16; /* bias for fractions */
-	const int intbias = (((int) 1) << intbiasshift);
-	
-	assert(numColors > 0 && numColors <= 256 && "numColors should be > 0 and <= 256!");
-
-	sample = sample < 1 ? 1 : sample > 30 ? 30 : sample;
-	
-	memset(ctx, 0, sizeof(*ctx));
-	for(int i = 0; i < numColors; ++i) {
-		// Put nurons evenly through the luminance spectrum.
-		ctx->network[i][0] = ctx->network[i][1] = ctx->network[i][2] = (i << 12) / numColors;
-		ctx->freq[i] = intbias / numColors; 
-	}
-	ctx->numColors = numColors;
-	ctx->origSample = sample;
-}
-
-static void DGWAL__NeuQuantTrain(unsigned char *rgba, int rgbaSize, DGWAL__NeuQuantCtx* ctx)
+static void DGWAL__NeuQuant(unsigned char* rgba, int rgbaSize, int sample, int numColors, unsigned char* paletteRGBA)
 {
 	// defs for freq and bias
 	const int intbiasshift = 16; /* bias for fractions */
@@ -249,15 +219,19 @@ static void DGWAL__NeuQuantTrain(unsigned char *rgba, int rgbaSize, DGWAL__NeuQu
 	const int alpharadbshift = (alphabiasshift + radbiasshift);
 	const int alpharadbias = (((int) 1) << alpharadbshift);
 	
-	// for performance reasons (and so I don't have to touch too much code :P)
-	// make local copies of the things from ctx
-	const int numColors = ctx->numColors;
-	int sample = ctx->origSample;
 	int network[256][3];
 	int bias[256], freq[256];
-	memcpy(network, ctx->network, sizeof(network));
-	memcpy(bias, ctx->bias, sizeof(bias));
-	memcpy(freq, ctx->freq, sizeof(freq));
+
+	assert(numColors > 0 && numColors <= 256 && "numColors should be > 0 and <= 256!");
+
+	sample = sample < 1 ? 1 : sample > 30 ? 30 : sample;
+
+	memset(bias, 0, sizeof(bias));
+	for(int i = 0; i < numColors; ++i) {
+		// Put nurons evenly through the luminance spectrum.
+		network[i][0] = network[i][1] = network[i][2] = (i << 12) / numColors;
+		freq[i] = intbias / numColors;
+	}
 	
 	// Learn
 	{
@@ -358,26 +332,18 @@ static void DGWAL__NeuQuantTrain(unsigned char *rgba, int rgbaSize, DGWAL__NeuQu
 			}
 		}
 	}
-	
-	// save updated (trained) data in ctx
-	memcpy(ctx->network, network, sizeof(network));
-	memcpy(ctx->bias, bias, sizeof(bias));
-	memcpy(ctx->freq, freq, sizeof(freq));
-}
-
-// call this when you're done training to get the final palette
-// palette must be an array that can hold ctx->numColors elements
-static void DGWAL__NeuQuantGetMap(const DGWAL__NeuQuantCtx* ctx, DGWAL_RGB* palette)
-{
-	int numColors = ctx->numColors;
 	// Unbias network to give byte values 0..255
-	for(int i = 0; i < numColors; i++)
+	for(int i = 0; i < numColors; ++i)
 	{
+		int j = 4*i;
 		// FIXME: was >>= instead of >> - that doesn't make much sense, right?
-		DGWAL_RGB rgb = { ctx->network[i][0] >> 4, ctx->network[i][1] >> 4, ctx->network[i][2] >> 4 };
-		palette[i] = rgb;
+		paletteRGBA[j+0] = network[i][0] >> 4;
+		paletteRGBA[j+1] = network[i][1] >> 4;
+		paletteRGBA[j+2] = network[i][2] >> 4;
+		paletteRGBA[j+3] = 255;
 	}
 }
+
 
 // create a color palette optimized for the file(s) at path
 // path can be a single image file or a directory containing image files.
@@ -385,17 +351,17 @@ DGWAL_IndexedBitmap
 DGWAL_CreatePalette(const char* path)
 {
 	DGWAL_IndexedBitmap ret = {0};
-	DGWAL__NeuQuantCtx ctx;
+	const int sample = 4; // TODO: what's a good value? make it configurable?
 	
+	unsigned char paletteRGBA[256*4] = {0};
+
 	DGWAL__stat pathStat = DGWAL__StatPath(path);
 	if(pathStat.type == -1)
 	{
 		eprintf("Couldn't find path '%s'\n", path);
 		return ret;
 	}
-	
-	const int sample = 4; // TODO: what's a good value? make it configurable?
-	
+
 	if(pathStat.type == 1)
 	{
 		// just one file
@@ -406,9 +372,7 @@ DGWAL_CreatePalette(const char* path)
 			return ret;
 		}
 		
-		DGWAL__NeuQuantInit(sample, 255, &ctx);
-		DGWAL__NeuQuantTrain(img.buf.data, img.buf.len, &ctx);
-		DGWAL__NeuQuantGetMap(&ctx, ret.palette);
+		DGWAL__NeuQuant(img.buf.data, img.buf.len, sample, 255, paletteRGBA);
 		DGWAL_FreeBuffer(&img.buf);
 	}
 	else // a whole directory
@@ -421,6 +385,8 @@ DGWAL_CreatePalette(const char* path)
 			return ret;
 		}
 		
+		// we'll calculate a palette for each image and copy that into a temporary image
+		// (concatPalettes). Then we calculate the final palette from that image.
 		unsigned char* concatPalettes = (unsigned char*)malloc(1100*4); // also RGBA instead RGB
 		size_t concatPalettesSize = 0;
 
@@ -434,34 +400,32 @@ DGWAL_CreatePalette(const char* path)
 				if(img.buf.data != NULL)
 				{
 					unsigned char* cur = NULL;
-					DGWAL__NeuQuantInit(sample, 255, &ctx);
-					DGWAL__NeuQuantTrain(img.buf.data, img.buf.len, &ctx);
-					DGWAL__NeuQuantGetMap(&ctx, ret.palette);
+					DGWAL__NeuQuant(img.buf.data, img.buf.len, sample, 255, paletteRGBA);
 					DGWAL_FreeBuffer(&img.buf);
 
 					concatPalettes = realloc(concatPalettes, concatPalettesSize+255*4);
 					cur = concatPalettes+concatPalettesSize;
 					concatPalettesSize += 255*4;
 
-					for(int i=0; i<255; ++i)
-					{
-						*cur++ = ret.palette[i].r;
-						*cur++ = ret.palette[i].g;
-						*cur++ = ret.palette[i].b;
-						*cur++ = 255;
-					}
+					memcpy(cur, paletteRGBA, 255*4);
 				}
 			}
 		}
 
 		closedir(basedir);
 
-		DGWAL__NeuQuantInit(sample, 255, &ctx);
-		DGWAL__NeuQuantTrain(concatPalettes, concatPalettesSize, &ctx);
-		DGWAL__NeuQuantGetMap(&ctx, ret.palette);
+		DGWAL__NeuQuant(concatPalettes, concatPalettesSize, sample, 255, paletteRGBA);
+
 		free(concatPalettes);
 	}
 	
+	for(int i=0; i<255; ++i)
+	{
+		unsigned char* entry = paletteRGBA + i*4;
+		ret.palette[i].r = entry[0];
+		ret.palette[i].g = entry[1];
+		ret.palette[i].b = entry[2];
+	}
 
 	// the last entry is for transparent pixels
 	ret.palette[255].r = 255;
@@ -487,8 +451,8 @@ static void DGWAL__WriteInt16LE(FILE* f, uint16_t v)
 // (as needed by .bmp and .wal)
 static void DGWAL__WriteInt32LE(FILE* f, uint32_t v)
 {
-	unsigned char buf[4] = { 
-		        v & 255, 
+	unsigned char buf[4] = {
+		        v & 255,
 		(v >>  8) & 255,
 		(v >> 16) & 255,
 		(v >> 24) & 255
@@ -575,7 +539,8 @@ bool DGWAL_WriteColormapBMP(const DGWAL_IndexedBitmap* palette, const char* path
 		DGWAL_RGB rgb = palette->palette[i];
 		unsigned char entry[4] = { rgb.b, rgb.g, rgb.r, 0 };
 		fwrite(entry, 4, 1, f);
-		pixelData[i] = i;
+
+		pixelData[i] = i; // while we're at it, init pixelData array
 	}
 	
 	// offset is now 54 + paletteSize*4
@@ -883,7 +848,7 @@ bool DGWAL_CreateWalFrom(const char* inFile, const char* outDir, const DGWAL_Ind
 	const char* inFileFileOnly = NULL;
 	const char* inFileExtPoint = NULL;
 
-	DGWAL_Buffer mipMaps[9] = {0};
+	DGWAL_Buffer mipMaps[9] = {{0}};
 	int numMipMaps = 0; // including the orig size
 	DGWAL_IndexedBitmap palImg;
 
@@ -1053,7 +1018,6 @@ int main(int argc, char** argv)
 			return 1;
 		}
 	}
-
 
 	basedir = opendir(inDir);
 	if(basedir == NULL)
