@@ -1,5 +1,9 @@
 /*
- *
+ * Creates daikatana texture sets.
+ * It lets you create a (hopefully) ideal colormap.bmp for all images in a directory
+ * and it lets you convert images to daikatana .wal using that colormap.
+ * It uses stb_image.h to load images to convert, so it supports all filetypes
+ * stb_image supports, like tga, png, bmp
  *
  * (C) 2016 Daniel Gibson
  *
@@ -24,7 +28,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR
-// make sure standard libc's malloc/realloc/free is used
+// make sure standard libc's malloc/realloc/free is used, we'll use free()
 #define STBI_MALLOC malloc
 #define STBI_REALLOC realloc
 #define STBI_FREE free
@@ -59,7 +63,7 @@ typedef struct {
 	int w;
 	int h;
 	int format; // 3: RGB, 4: RGBA
-} DKWAL__Image;
+} DKWAL_Image;
 
 typedef struct {
 	size_t len;
@@ -170,10 +174,10 @@ void DKWAL_FreeBuffer(DKWAL_Buffer* b)
 	b->len = 0;
 }
 
-static DKWAL__Image
-DKWAL__LoadImage(const char* fileName)
+static DKWAL_Image
+DKWAL_LoadImage(const char* fileName)
 {
-	DKWAL__Image ret = {0};
+	DKWAL_Image ret = {{0}};
 	int width, height, bytesPerPixel;
 	unsigned char* pixeldata = stbi_load(fileName, &width, &height, &bytesPerPixel, 4);
 	
@@ -365,7 +369,7 @@ DKWAL_CreatePalette(const char* path)
 	if(pathStat.type == 1)
 	{
 		// just one file
-		DKWAL__Image img = DKWAL__LoadImage(path);
+		DKWAL_Image img = DKWAL_LoadImage(path);
 		if(img.buf.data == NULL)
 		{
 			eprintf("Failed to load '%s' as image!\n", path);
@@ -396,7 +400,7 @@ DKWAL_CreatePalette(const char* path)
 			{
 				char fullPath[PATH_MAX];
 				snprintf(fullPath, PATH_MAX, "%s/%s", path, entry->d_name);
-				DKWAL__Image img = DKWAL__LoadImage(fullPath);
+				DKWAL_Image img = DKWAL_LoadImage(fullPath);
 				if(img.buf.data != NULL)
 				{
 					unsigned char* cur = NULL;
@@ -556,26 +560,12 @@ bool DKWAL_WriteColormapBMP(const DKWAL_IndexedBitmap* palette, const char* path
 // read the palette from colormap.bmp at given path.
 // does not read the image data itself.
 DKWAL_IndexedBitmap
-DKWAL_LoadColormapBMP(const char* path)
+DKWAL_LoadColormapBMP(const char* colormapPath)
 {
 	DKWAL_IndexedBitmap ret = {0};
-	DKWAL__stat pathStat = DKWAL__StatPath(path);
-	DKWAL_Buffer bmp;
-	char fullPath[PATH_MAX];
-	if(pathStat.type == -1)
-	{
-		eprintf("Couldn't find path '%s'\n", path);
-		return ret;
-	}
-	if(pathStat.type == 0) // directory
-	{
-		snprintf(fullPath, PATH_MAX, "%s/colormap.bmp", path);
-		path = fullPath;
-	}
+	DKWAL_Buffer bmp = DKWAL_LoadFile(colormapPath);
 	
-	bmp = DKWAL_LoadFile(path);
-	
-	if(bmp.len < 0)  return ret; // file not found/can't open
+	if(bmp.len <= 0)  return ret; // file not found/can't open
 	
 	if(bmp.len < 54) // that's the size of the two BMP headers always present
 	{
@@ -783,8 +773,8 @@ DKWAL_IndexedBitmap DKWAL_PalettizeImageUndithered(const DKWAL_IndexedBitmap* pa
 	memcpy(ret.palette, palette->palette, sizeof(ret.palette));
 	ret.paletteSize = palette->paletteSize;
 
-	for(int k = 0; k < size*4; k+=4) {
-		int rgb[3] = { rgba[k+0], rgba[k+1], rgba[k+2] };
+	for(int k = 0; k < size*4; k+=4)
+	{
 		if(rgba[k+3] < 128)
 		{
 			// make this one translucent
@@ -792,15 +782,18 @@ DKWAL_IndexedBitmap DKWAL_PalettizeImageUndithered(const DKWAL_IndexedBitmap* pa
 		}
 		else
 		{
+			int rgb[3] = { rgba[k+0], rgba[k+1], rgba[k+2] };
 			int bestd = 0x7FFFFFFF, best = -1;
 			// TODO: exhaustive search. do something better.
 			//       maybe some kind of kd-tree like ginsweater gif.h does?
-			for(int i = 0; i < ret.paletteSize; ++i) {
+			for(int i = 0; i < ret.paletteSize; ++i)
+			{
 				int bb = ret.palette[i].r - rgb[0];
 				int gg = ret.palette[i].g - rgb[1];
 				int rr = ret.palette[i].b - rgb[2];
 				int d = bb*bb + gg*gg + rr*rr;
-				if(d < bestd) {
+				if(d < bestd)
+				{
 					bestd = d;
 					best = i;
 				}
@@ -816,7 +809,12 @@ DKWAL_IndexedBitmap DKWAL_PalettizeImageUndithered(const DKWAL_IndexedBitmap* pa
 	return ret;
 }
 
-#define DKWAL_PalettizeImage DKWAL_PalettizeImageUndithered
+DKWAL_IndexedBitmap
+DKWAL_PalettizeImage(const DKWAL_IndexedBitmap* palette, const unsigned char* rgba, int width, int height, bool dithered)
+{
+	return dithered ? DKWAL_PalettizeImageDithered(palette, rgba, width, height)
+	                : DKWAL_PalettizeImageUndithered(palette, rgba, width, height);
+}
 
 /* Daikatana .wal header:
 Offset: field
@@ -832,67 +830,35 @@ Offset: field
 888:	int value;
 => size 892
 */
-bool DKWAL_CreateWalFrom(const char* inFile, const char* outDir, const DKWAL_IndexedBitmap* palette)
+bool DKWAL_CreateWalFrom(const DKWAL_Image img, const char* outDir, const char* outFileNameNoExt,
+                         const DKWAL_IndexedBitmap* palette, bool dither,
+						 int flags, int contents, int value, const char* animname)
 {
-	// TODO: a way to specify flags, contents, value, animname
-	char animname[32] = {0};
-	int contents = 0;
-	int flags = 0;
-	int value = 0;
-	
-	DKWAL__Image img = {0};
+	char animnameBuf[32] = {0};
 	int curW = 0, curH = 0;
+	unsigned char* curPixels = NULL;
+	unsigned char* oldPixels = NULL;
 	FILE* f = NULL;
 	char fileName[32] = {0};
 	char outFileName[PATH_MAX] = {0};
-	const char* inFileFileOnly = NULL;
-	const char* inFileExtPoint = NULL;
 
 	DKWAL_Buffer mipMaps[9] = {{0}};
 	int numMipMaps = 0; // including the orig size
 	DKWAL_IndexedBitmap palImg;
 
-	if(inFile == NULL || outDir == NULL || palette == NULL )  return false;
+	if(outDir == NULL || outFileNameNoExt == NULL || palette == NULL )  return false;
 	// TODO: check if POT?
 	
-	inFileFileOnly = strrchr(inFile, '/');
-#ifdef _WIN32
-	if(inFileFileOnly == NULL)  inFileFileOnly = strrchr(inFile, '\\');
-#endif
-
-	if(inFileFileOnly == NULL)  inFileFileOnly = inFile;
-
-	inFileExtPoint = strrchr(inFileFileOnly, '.');
-
-	if(inFileExtPoint == NULL)
-	{
-		if(strlen(inFileFileOnly) > 31)
-		{
-			eprintf("DKWAL_CreateWalFrom(): filename '%s' is too long - must be <32chars without extension!\n", inFileFileOnly);
-			return false;
-		}
-		strcpy(fileName, inFileFileOnly);
-	}
-	else
-	{
-		int fileNameLenNoExt = inFileExtPoint-inFileFileOnly;
-		if(fileNameLenNoExt > 31)
-		{
-			eprintf("DKWAL_CreateWalFrom(): filename '%s' is too long - must be <32chars without extension!\n", inFileFileOnly);
-			return false;
-		}
-		memcpy(fileName, inFileFileOnly, fileNameLenNoExt);
-		fileName[fileNameLenNoExt] = '\0';
-	}
-	snprintf(outFileName, sizeof(outFileName), "%s/%s.wal", outDir, fileName);
-
-	img = DKWAL__LoadImage(inFile);
-
 	if(img.w <= 0 || img.h <= 0 || img.format != 4)
 	{
-		eprintf("Failed to load '%s': %s!\n", inFile, stbi_failure_reason());
 		return false;
 	}
+
+	if(animname && animname[0])  strncpy(animnameBuf, animname, sizeof(animnameBuf)-1);
+
+	strncpy(fileName, outFileNameNoExt, 31);
+
+	snprintf(outFileName, sizeof(outFileName), "%s/%s.wal", outDir, outFileNameNoExt);
 
 	curW = img.w;
 	curH = img.h;
@@ -901,16 +867,15 @@ bool DKWAL_CreateWalFrom(const char* inFile, const char* outDir, const DKWAL_Ind
 	if(f == NULL)
 	{
 		eprintf("Unable to create '%s' for writing!\n", outFileName);
-		DKWAL_FreeBuffer(&img.buf);
 		return false;
 	}
 
-	palImg = DKWAL_PalettizeImage(palette, img.buf.data, curW, curH);
+	palImg = DKWAL_PalettizeImage(palette, img.buf.data, curW, curH, dither);
 	mipMaps[0] = palImg.imgData;
 	++numMipMaps;
 	
-	unsigned char* curPixels = img.buf.data;
-	unsigned char* oldPixels = NULL;
+	curPixels = (unsigned char*)img.buf.data;
+	oldPixels = NULL;
 	
 	// shrink image for mipmaps, palettize them as well
 	for(int i=1; i<9; ++i, ++numMipMaps)
@@ -920,20 +885,19 @@ bool DKWAL_CreateWalFrom(const char* inFile, const char* outDir, const DKWAL_Ind
 		
 		unsigned char* resizedData = DKWAL__ShrinkImage(curPixels, newW, newH);
 		
-		palImg = DKWAL_PalettizeImage(palette, resizedData, newW, newH);
+		palImg = DKWAL_PalettizeImage(palette, resizedData, newW, newH, dither);
 		mipMaps[i] = palImg.imgData;
 		
-		free(oldPixels);
+		// make sure img.buf doesn't get free'd here - the caller is supposed to do that!
+		if(oldPixels != img.buf.data)  free(oldPixels);
 		oldPixels = curPixels;
 		curPixels = resizedData;
 		
 		curW = newW;
 		curH = newH;
 	}
-	free(curPixels);
-	free(oldPixels);
-	img.buf.data = NULL; // freed it above
-	img.buf.len = 0;
+	if(curPixels != img.buf.data)  free(curPixels);
+	if(oldPixels != img.buf.data)  free(oldPixels);
 	
 	// write the wal header incl. palette
 	{
@@ -953,7 +917,7 @@ bool DKWAL_CreateWalFrom(const char* inFile, const char* outDir, const DKWAL_Ind
 				mmOffset += mipMaps[i].len;
 			}
 		}
-		fwrite(animname, 32, 1, f);
+		fwrite(animnameBuf, 32, 1, f);
 		DKWAL__WriteInt32LE(f, flags);
 		DKWAL__WriteInt32LE(f, contents);
 
@@ -976,6 +940,10 @@ bool DKWAL_CreateWalFrom(const char* inFile, const char* outDir, const DKWAL_Ind
 	return true;
 }
 
+// TODO: the functionality offered through main() is pretty rudimentary and could/should
+//       be enhanced a lot, with proper commandline parsing offering flags and stuff.
+//       Or just throw away main() and use the rest of the code in your own texture
+//       creation/conversion tool, I tried to make the functions usable, like in a lib.
 int main(int argc, char** argv)
 {
 	const char* inDir;
@@ -983,7 +951,7 @@ int main(int argc, char** argv)
 	struct dirent* entry = NULL;
 	DIR* basedir = NULL;
 	DKWAL__stat statBuf;
-	DKWAL_IndexedBitmap palette;
+	DKWAL_IndexedBitmap palette = {0};
 	int ret = 1;
 	if(argc < 3)
 	{
@@ -1006,16 +974,29 @@ int main(int argc, char** argv)
 		return 1;
 	}
 
-	palette = DKWAL_LoadColormapBMP(outDir);
-	if(palette.paletteSize <= 0)
 	{
-		if(!DKWAL_CreateAndWriteColormap(inDir, outDir)) return 1;
+		char colormapPath[PATH_MAX];
+		snprintf(colormapPath, sizeof(colormapPath), "%s/colormap.bmp", outDir);
+		statBuf = DKWAL__StatPath(colormapPath);
+		if(statBuf.type == 1)
+		{
+			palette = DKWAL_LoadColormapBMP(colormapPath);
+		}
 
-		palette = DKWAL_LoadColormapBMP(outDir);
 		if(palette.paletteSize <= 0)
 		{
-			eprintf("Loading *and* creating colormap.bmp failed - giving up.\n");
-			return 1;
+			if(!DKWAL_CreateAndWriteColormap(inDir, outDir))
+			{
+				eprintf("Loading *and* creating colormap.bmp failed - giving up.\n");
+				return 1;
+			}
+
+			palette = DKWAL_LoadColormapBMP(colormapPath);
+			if(palette.paletteSize <= 0)
+			{
+				eprintf("Loading created colormap.bmp failed - giving up.\n");
+				return 1;
+			}
 		}
 	}
 
@@ -1031,8 +1012,25 @@ int main(int argc, char** argv)
 		if(entry->d_type == DT_REG && strcasecmp(entry->d_name, "colormap.bmp") != 0)
 		{
 			char fullPath[PATH_MAX];
+			char outFileName[256] = {0};
 			snprintf(fullPath, PATH_MAX, "%s/%s", inDir, entry->d_name);
-			DKWAL_CreateWalFrom(fullPath, outDir, &palette);
+			DKWAL_Image img = DKWAL_LoadImage(fullPath);
+			if(img.buf.data != NULL)
+			{
+				int flags = 0, contents = 0, value = 0;
+				const char* animname = NULL;
+				char* extDot;
+
+				// TODO: check if outDir/outFileName already exists, if so, continue; ?
+
+				strncpy(outFileName, entry->d_name, sizeof(outFileName)-1);
+				extDot = strrchr(outFileName, '.');
+				if(extDot != NULL)  *extDot = '\0'; // cut off file extension, if any
+				DKWAL_CreateWalFrom(img, outDir, outFileName, &palette, false, // no dithering for now
+				                    flags, contents, value, animname);
+
+				DKWAL_FreeBuffer(&img.buf);
+			}
 		}
 	}
 
